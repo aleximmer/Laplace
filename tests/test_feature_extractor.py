@@ -216,3 +216,17 @@ def test_feature_extractor_model_kwargs():
     # Now the last layer is known
     out, _ = fe.forward_with_features(X, scale=2.0)
     assert torch.allclose(out, expected)
+
+
+def test_getstate_drops_features_cached_inside_torch_func():
+    # A forward pass inside a torch.func transform caches a functorch-wrapped tensor,
+    # which can't be pickled (#379). The pickled state must leave it out.
+    X = torch.randn(10, 3)
+    fe = FeatureExtractor(nn.Sequential(nn.Linear(3, 20), nn.Linear(20, 2)), "1")
+
+    torch.func.vmap(fe)(X)
+    assert "1" not in fe.__getstate__()["_features"]
+
+    # Features from a regular forward pass are kept
+    _, features = fe.forward_with_features(X)
+    assert torch.equal(fe.__getstate__()["_features"]["1"], features)

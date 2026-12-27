@@ -6,6 +6,7 @@ from typing import Any, Callable
 
 import torch
 import torch.nn as nn
+from torch._C._functorch import is_functorch_wrapped_tensor
 
 __all__ = ["FeatureReduction", "FeatureExtractor"]
 
@@ -203,6 +204,24 @@ class FeatureExtractor(nn.Module):
             unexpected_keys,
             error_msgs,
         )
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Leave out cached features that can't be pickled.
+
+        The forward hook caches the input of the last layer on every forward pass.
+        When that pass runs inside a `torch.func` transform, e.g. when Curvlinops
+        computes the full GGN, the cached tensor is a functorch wrapper. Pickling it
+        fails, and it is stale once the transform returns. The next forward pass
+        caches the features again.
+        """
+        state = super().__getstate__()
+        state["_features"] = {
+            name: features
+            for name, features in self._features.items()
+            if not is_functorch_wrapped_tensor(features)
+        }
+
+        return state
 
     def _get_hook(self, name: str) -> Callable:
         def hook(_, input, __):
