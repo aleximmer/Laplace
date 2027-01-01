@@ -4177,8 +4177,11 @@ class FunctionalLaplace(BaseFunctionalLaplace):
             prods = torch.cat(prods, dim=-1)
             return prods
         else:
-            # Reshape to (N_test, NxC, C) or (N_test, N, C)
-            K_M_star = K_M_star.reshape(K_M_star.shape[0], -1, K_M_star.shape[-1])
+            # K_M_star is (N_test, M, C_test, C_train); permute to (N_test, M, C_train, C_test)
+            # before flattening (M, C_train) to match Sigma_inv.
+            K_M_star = K_M_star.permute(0, 1, 3, 2).reshape(
+                K_M_star.shape[0], -1, K_M_star.shape[2]
+            )
             # Compute K_{*M}L^{-1}
             v = torch.linalg.solve(self.Sigma_inv, K_M_star)
             if joint:

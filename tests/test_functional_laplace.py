@@ -110,6 +110,38 @@ def test_gp_equivalence_regression_multivariate(
     assert torch.allclose(f_var_full, f_var_gp, atol=1e-2)
 
 
+def test_gp_equivalence_regression_multivariate_nonlinear_head():
+    torch.manual_seed(0)
+    model = torch.nn.Sequential(
+        torch.nn.Linear(3, 8),
+        torch.nn.Tanh(),
+        torch.nn.Linear(8, 2),
+        torch.nn.ReLU(),
+    ).double()
+    X_train = torch.randn(10, 3, dtype=torch.float64)
+    y_train = torch.randn(10, 2, dtype=torch.float64)
+    X_test = torch.randn(5, 3, dtype=torch.float64)
+    train_loader = DataLoader(TensorDataset(X_train, y_train), batch_size=10)
+
+    full_la = FullLaplace(
+        model, GaussianLikelihood(), sigma_noise=0.2, prior_precision=2.0
+    )
+    gp_la = FunctionalLaplace(
+        model,
+        GaussianLikelihood(),
+        n_subset=len(X_train),
+        sigma_noise=0.2,
+        independent_outputs=False,
+        prior_precision=2.0,
+    )
+    full_la.fit(train_loader)
+    gp_la.fit(train_loader)
+
+    _, f_var_full = full_la(X_test)
+    _, f_var_gp = gp_la(X_test)
+    assert torch.allclose(f_var_full, f_var_gp, atol=1e-6)
+
+
 @pytest.mark.parametrize(
     "laplace,independent_outputs,gp_backend",
     list(
