@@ -1444,9 +1444,11 @@ dependencies = [
 all = [
     { name = "asdfghjkl" },
     { name = "backpack-for-pytorch" },
+    { name = "torch" },
 ]
 asdl = [
     { name = "asdfghjkl" },
+    { name = "torch" },
 ]
 backpack = [
     { name = "backpack-for-pytorch" },
@@ -1497,6 +1499,7 @@ requires-dist = [
     { name = "scipy", marker = "extra == 'dev'" },
     { name = "tensordict", marker = "extra == 'dev'" },
     { name = "torch", specifier = ">=2.0" },
+    { name = "torch", marker = "extra == 'asdl'", specifier = "<2.16" },
     { name = "torchmetrics" },
     { name = "torchvision", specifier = ">=0.15" },
     { name = "tqdm", specifier = ">=4.66" },

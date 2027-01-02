@@ -48,7 +48,8 @@ source-include = ["tests", "examples"]
 default-groups = ["docs"]
 
 [project.optional-dependencies]
-asdl = ["asdfghjkl == 0.1a5"]
+# asdfghjkl calls `torch.jit.script` on import, which PyTorch 2.16 removed
+asdl = ["asdfghjkl == 0.1a5", "torch < 2.16"]
 backpack = ["backpack-for-pytorch"]
 all = ["laplace-torch[asdl,backpack]"]
 dev = [
