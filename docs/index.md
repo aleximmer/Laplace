@@ -48,6 +48,8 @@ pip install "laplace-torch[all]"       # both
 
 Extras can be combined, e.g. `pip install "laplace-torch[asdl,backpack]"`.
 Curvlinops currently depends on BackPACK, so a plain install still pulls it in.
+The ASDL backends don't work with PyTorch 2.16 or newer yet, so the `asdl` extra
+installs an older version.
 
 The old `asdfghjkl` backend, which `LowRankLaplace` needs, is not on PyPI. Install it via:
 
