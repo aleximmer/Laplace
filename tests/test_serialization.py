@@ -321,8 +321,7 @@ def test_serialize_fail_llla_different_last_layer_name(
 def test_map_location(
     laplace, model, reg_loader, tmp_path, map_location, model_device_str
 ):
-    # Only for LLLaplace, we need dill.
-    #   AttributeError: Can't pickle local object 'FeatureExtractor._get_hook.<locals>.hook'
+    # Save LLLaplace with dill, as the docs recommend for hooks that pickle can't handle.
     if issubclass(laplace, LLLaplace):
         if find_spec("dill") is None:
             pytest.skip(reason="dill package not found but needed for this test")
@@ -764,3 +763,30 @@ def test_bernoulli_function_space_checkpoint(
 
     with pytest.raises(ValueError, match="likelihood"):
         make(CategoricalLikelihood()).load_state_dict(state_dict)
+
+
+@pytest.mark.parametrize("predict_first", [False, True])
+@pytest.mark.parametrize(
+    "copy_fn",
+    [deepcopy, lambda la: pickle.loads(pickle.dumps(la))],
+    ids=["deepcopy", "pickle"],
+)
+@pytest.mark.parametrize("laplace", flavors_llla)
+def test_copy_fitted_llla(laplace, copy_fn, predict_first, model, reg_loader):
+    la = laplace(model, GaussianLikelihood())
+    la.fit(reg_loader)
+
+    # A batch size that differs from the one cached during fit, so that features
+    # left over from the original can't go unnoticed
+    X, _ = next(iter(reg_loader))
+    X_test = torch.randn(len(X) + 3, X.shape[1])
+
+    if predict_first:
+        la(X)
+
+    la_copy = copy_fn(la)
+    f_mu_copy, f_var_copy = la_copy(X_test)
+    f_mu, f_var = la(X_test)
+
+    assert torch.allclose(f_mu_copy, f_mu)
+    assert torch.allclose(f_var_copy, f_var)

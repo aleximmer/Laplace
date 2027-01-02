@@ -1,3 +1,6 @@
+import copy
+import pickle
+
 import pytest
 import torch
 import torch.nn as nn
@@ -218,15 +221,30 @@ def test_feature_extractor_model_kwargs():
     assert torch.allclose(out, expected)
 
 
-def test_getstate_drops_features_cached_inside_torch_func():
+@pytest.mark.parametrize("last_layer_name", ["2", None])
+@pytest.mark.parametrize(
+    "copy_fn",
+    [copy.deepcopy, lambda fe: pickle.loads(pickle.dumps(fe))],
+    ids=["deepcopy", "pickle"],
+)
+def test_copy_after_torch_func_has_its_own_cache(copy_fn, last_layer_name):
     # A forward pass inside a torch.func transform caches a functorch-wrapped tensor,
-    # which can't be pickled (#379). The pickled state must leave it out.
-    X = torch.randn(10, 3)
-    fe = FeatureExtractor(nn.Sequential(nn.Linear(3, 20), nn.Linear(20, 2)), "1")
-
+    # which can't be copied or pickled (#379).
+    X, X_other = torch.randn(10, 3), torch.randn(4, 3)
+    model = nn.Sequential(nn.Linear(3, 20), nn.Tanh(), nn.Linear(20, 2))
+    fe = FeatureExtractor(model, last_layer_name)
+    fe(X)
     torch.func.vmap(fe)(X)
-    assert "1" not in fe.__getstate__()["_features"]
 
-    # Features from a regular forward pass are kept
-    _, features = fe.forward_with_features(X)
-    assert torch.equal(fe.__getstate__()["_features"]["1"], features)
+    fe_copy = copy_fn(fe)
+    out, features = fe.forward_with_features(X)
+
+    # The copy's hook must fill the copy's cache and leave the original's alone
+    out_copy, features_copy = fe_copy.forward_with_features(X_other)
+    assert features_copy.shape == (4, 20)
+    assert torch.equal(fe._features["2"], features)
+
+    # Both give the same result on the same input
+    out_copy, features_copy = fe_copy.forward_with_features(X)
+    assert torch.equal(out_copy, out)
+    assert torch.equal(features_copy, features)

@@ -2,11 +2,10 @@ from __future__ import annotations
 
 from collections.abc import MutableMapping
 from enum import Enum
-from typing import Any, Callable
+from typing import Any
 
 import torch
 import torch.nn as nn
-from torch._C._functorch import is_functorch_wrapped_tensor
 
 __all__ = ["FeatureReduction", "FeatureExtractor"]
 
@@ -17,6 +16,36 @@ class FeatureReduction(str, Enum):
     PICK_FIRST = "pick_first"
     PICK_LAST = "pick_last"
     AVERAGE = "average"
+
+
+class _FeatureHook:
+    """Forward hook that caches the input of the last layer in its extractor.
+
+    This is a class and not a closure so that `copy.deepcopy` and `pickle` follow the
+    reference to the extractor. The hook of a copied extractor then writes to the
+    copy's cache. `deepcopy` doesn't copy functions, so a closure would keep writing
+    to the original.
+
+    Parameters
+    ----------
+    extractor : FeatureExtractor
+        the extractor whose cache is filled
+    name : str
+        the name of the last layer, used as the cache key
+    """
+
+    def __init__(self, extractor: FeatureExtractor, name: str) -> None:
+        self.extractor = extractor
+        self.name = name
+
+    def __call__(self, _: nn.Module, input: tuple[torch.Tensor, ...], __: Any) -> None:
+        # only accepts one input (expects linear layer)
+        features = input[0]
+
+        if not self.extractor.enable_backprop:
+            features = features.detach()
+
+        self.extractor._features[self.name] = features
 
 
 class FeatureExtractor(nn.Module):
@@ -159,7 +188,7 @@ class FeatureExtractor(nn.Module):
         object.__setattr__(self, "last_layer", last_layer)
 
         # set forward hook to extract features in future forward passes
-        self.last_layer.register_forward_hook(self._get_hook(last_layer_name))
+        self.last_layer.register_forward_hook(_FeatureHook(self, last_layer_name))
 
     def _load_from_state_dict(
         self,
@@ -206,32 +235,16 @@ class FeatureExtractor(nn.Module):
         )
 
     def __getstate__(self) -> dict[str, Any]:
-        """Leave out cached features that can't be pickled.
+        """Leave the cached features out of copies and pickles.
 
-        The forward hook caches the input of the last layer on every forward pass.
-        When that pass runs inside a `torch.func` transform, e.g. when Curvlinops
-        computes the full GGN, the cached tensor is a functorch wrapper. Pickling it
-        fails, and it is stale once the transform returns. The next forward pass
-        caches the features again.
+        Every forward pass fills the cache again before it is read. After a forward
+        pass inside a `torch.func` transform, e.g. when Curvlinops computes the full
+        GGN, the cache holds a functorch wrapper, which can't be copied or pickled.
         """
         state = super().__getstate__()
-        state["_features"] = {
-            name: features
-            for name, features in self._features.items()
-            if not is_functorch_wrapped_tensor(features)
-        }
+        state["_features"] = {}
 
         return state
-
-    def _get_hook(self, name: str) -> Callable:
-        def hook(_, input, __):
-            # only accepts one input (expects linear layer)
-            self._features[name] = input[0]
-
-            if not self.enable_backprop:
-                self._features[name] = self._features[name].detach()
-
-        return hook
 
     def find_last_layer(
         self,
